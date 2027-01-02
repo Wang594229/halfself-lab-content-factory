@@ -1367,6 +1367,37 @@
         }
       }
 
+      /* ========================================================================
+         收件匣同步（v1.1）：Muse 寫好的草稿放在同目錄的 inbox.json，開啟工廠時
+         自動合併進來。只補「還沒有的 id」，絕不覆蓋本機已有的題目、草稿狀態或
+         修改。離線、讀不到檔案或格式不對時靜默跳過，工廠照常離線使用。
+         注意：inbox.json 是公開檔案（GitHub Pages 上任何人拿到網址都看得到），
+         只放準備公開的草稿；本機的發布紀錄與追蹤數不會上傳。
+         ======================================================================== */
+      async function syncInboxFromRemote() {
+        try {
+          const res = await fetch('inbox.json', { cache: 'no-store' });
+          if (!res.ok) return;
+          const parsed = await res.json();
+          const inbox = parsed && parsed.data ? parsed.data : parsed;
+          if (!inbox || typeof inbox !== 'object') return;
+          const newTopics = Array.isArray(inbox.topics)
+            ? inbox.topics.filter((t) => t && t.id && !state.topics.some((x) => x.id === t.id))
+            : [];
+          const newDrafts = Array.isArray(inbox.drafts)
+            ? inbox.drafts.filter((d) => d && d.id && !state.drafts.some((x) => x.id === d.id))
+            : [];
+          if (newTopics.length === 0 && newDrafts.length === 0) return;
+          state.topics = state.topics.concat(newTopics);
+          state.drafts = newDrafts.concat(state.drafts);
+          saveState();
+          renderApp();
+          showToast(`已同步 ${newDrafts.length} 篇新草稿${newTopics.length ? `、${newTopics.length} 個新題目` : ''}。`);
+        } catch (err) {
+          console.warn('收件匣同步略過（離線或無 inbox.json）:', err);
+        }
+      }
+
       function showToast(message) {
         const stack = document.getElementById('toast-stack');
         const el = document.createElement('div');
@@ -4817,6 +4848,8 @@
 
         // 啟動時先顯示簡短載入骨架，再呈現首頁
         triggerViewHydration();
+        // 背景同步 Muse 的收件匣（inbox.json），不擋首頁顯示；失敗時靜默跳過
+        syncInboxFromRemote();
       }
 
       init();
